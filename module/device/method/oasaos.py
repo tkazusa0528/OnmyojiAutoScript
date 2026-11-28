@@ -373,6 +373,29 @@ class Oasaos:
             'duration': int(total * 1000),
         })
 
+    def _is_oasaos_control(self) -> bool:
+        config = getattr(self, 'config', None)
+        script = getattr(config, 'script', None)
+        device = getattr(script, 'device', None)
+        return getattr(device, 'control_method', None) == 'oasaos'
+
+    def click_adb(self, x, y):
+        if self._is_oasaos_control():
+            return self.click_oasaos(x, y)
+        return super().click_adb(x, y)
+
+    def long_click_adb(self, x: float, y: float, duration: float):
+        if self._is_oasaos_control():
+            if not 0 < duration < 3:
+                duration = duration / 1000
+            return self.long_click_oasaos(x, y, duration=duration)
+        return super().long_click_adb(x, y, duration)
+
+    def swipe_adb(self, p1, p2, duration=0.1):
+        if self._is_oasaos_control():
+            return self.swipe_oasaos(p1, p2, duration=duration)
+        return super().swipe_adb(p1, p2, duration=duration)
+
     # ---------------------------------------------------------------- shell / 状态
 
     def oasaos_shell(self, cmd: str, timeout: float = 30) -> dict:
