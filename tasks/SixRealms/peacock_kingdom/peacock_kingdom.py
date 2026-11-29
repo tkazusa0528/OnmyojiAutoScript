@@ -79,8 +79,8 @@ class PeacockKingdom(BasePeacockKingdom):
         appeared_shop = self.appear(self.I_PK_LAND_STORE)
         # 当前没有商店且已经跳过两个绽放之屿了(剩余不到9回合), 还是没有轰雷, 则只要钱够就开商店找轰雷
         if not appeared_shop and self.skill_roaring_thunder == 0 and remain_turns <= 9 and self.coin_num >= 600:
-            self.open_shop(self.I_M_STORE_ACTIVITY, pages.page_pk_shop_land)
-            return []
+            if self.try_open_shop_for_turn(remain_turns, self.I_M_STORE_ACTIVITY, pages.page_pk_shop_land):
+                return []
         # 出现商店&岛屿数量>2&金币不够买轰雷&剩余回合数>1, 则不选择商店, 先攒金币
         if appeared_shop and len(appeared_islands) >= 2 and self.coin_num < 300 and remain_turns > 1:
             logger.info('Money is not enough, choose other land')

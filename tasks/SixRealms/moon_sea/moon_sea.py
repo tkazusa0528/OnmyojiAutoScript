@@ -83,8 +83,8 @@ class MoonSea(BaseMoonSea):
         appeared_shop = self.appear(self.I_MS_LAND_SHOP)
         # 剩余回合数<=1&商店未出现&技能未满&金币足够打开商店和买柔风, 则开启商店
         if remain_turns <= 1 and not appeared_shop and self.cnt_skill101 < 5 and self.coin_num >= 600:
-            self.open_shop(self.I_M_STORE_ACTIVITY, pages.page_ms_shop_land)
-            return []
+            if self.try_open_shop_for_turn(remain_turns, self.I_M_STORE_ACTIVITY, pages.page_ms_shop_land):
+                return []
         # 出现商店&岛屿数量>2&金币不够买柔风&剩余回合数>1, 则不选择商店, 先攒金币
         if appeared_shop and len(appeared_islands) >= 2 and self.coin_num < 300 and remain_turns > 1:
             logger.info('Money is not enough, choose other land')

@@ -140,6 +140,10 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
             # 进入育成界面
             self.goto_page(page_guild_realm_growth)
             self.screenshot()
+            if self.ocr_appear(self.O_R_FRIEND_REALM):
+                logger.warning('当前仍处于好友结界界面，先退回己方结界后再确认寄养状态')
+                self.goto_page(page_guild_realm)
+                continue
             if not self.appear(self.I_UTILIZE_ADD):
                 remaining_time = self.O_UTILIZE_RES_TIME.ocr(self.device.image)
                 if not isinstance(remaining_time, timedelta):

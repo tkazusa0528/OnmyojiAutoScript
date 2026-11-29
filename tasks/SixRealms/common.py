@@ -1,5 +1,6 @@
 import random
 import re
+from module.atom.click import RuleClick
 from module.atom.image import RuleImage
 from module.atom.ocr import RuleOcr
 from module.base.timer import Timer
@@ -11,6 +12,21 @@ import tasks.SixRealms.page as pages
 
 
 class SixRealmsCommon(GameUi, SixRealmsAssets):
+
+    O_OPEN_STORE_CONFIRM = RuleOcr(
+        roi=(655, 388, 200, 84),
+        area=(655, 388, 200, 84),
+        mode="Single",
+        method="Default",
+        keyword="",
+        name="sr_open_store_confirm",
+    )
+    C_OPEN_STORE_CONFIRM = RuleClick(
+        roi_front=(680, 402, 150, 52),
+        roi_back=(680, 402, 150, 52),
+        name="sr_open_store_confirm",
+    )
+    _OPEN_STORE_CONFIRM_TOKENS = ('确定', '确认', '召唤', '开启')
 
     def get_skill_select(self, skill_rule_list: List[RuleImage]) -> RuleImage:
         """
@@ -50,6 +66,38 @@ class SixRealmsCommon(GameUi, SixRealmsAssets):
         extra_coin = int(extra_coin) if extra_coin != "" else 0
         return extra_coin
 
+    def reset_open_shop_guard(self) -> None:
+        """重置唤息开店失败的回合记录。"""
+        self._open_shop_fail_turn: int | None = None
+
+    def _confirm_open_store_dialog(self, popup_visible: bool) -> bool:
+        """兼容长/短确认模板及弹窗右侧按钮 OCR，确认唤息开启商店弹窗。"""
+        for confirm_rule in (self.I_UI_CONFIRM, self.I_UI_CONFIRM_SAMLL):
+            if self.appear_then_click(confirm_rule, interval=1.0):
+                return True
+        if not popup_visible:
+            return False
+        text = self.O_OPEN_STORE_CONFIRM.ocr(self.device.image).strip()
+        if any(token in text for token in self._OPEN_STORE_CONFIRM_TOKENS):
+            return self.click(self.C_OPEN_STORE_CONFIRM, interval=1.0)
+        return False
+
+    def try_open_shop_for_turn(
+        self,
+        remain_turns: int,
+        store_rule: RuleImage,
+        store_page: pages.Page,
+    ) -> bool:
+        """按当前回合尝试打开唤息商店；失败时记录回合，避免死循环重试。"""
+        if getattr(self, '_open_shop_fail_turn', None) == remain_turns:
+            return False
+        if self.open_shop(store_rule, store_page):
+            self._open_shop_fail_turn = None
+            return True
+        self._open_shop_fail_turn = remain_turns
+        logger.warning(f'Open shop failed at remain_turns={remain_turns}, fallback to available islands')
+        return False
+
     def open_shop(self, store_rule: RuleImage, store_page: pages.Page) -> bool:
         """
         手动打开商店
@@ -57,16 +105,24 @@ class SixRealmsCommon(GameUi, SixRealmsAssets):
         :param store_page: 商店页面
         :return: 成功进入商店True, 否则False
         """
-        timeout_timer = Timer(5).start()
+        timeout_timer = Timer(8).start()
         while not timeout_timer.reached():
             self.screenshot()
-            if self.get_current_page() == store_page:
+            current_page = self.get_current_page()
+            if current_page == store_page:
                 return True
-            if self.appear_then_click(self.I_UI_CONFIRM):
+            popup_visible = (
+                current_page == pages.page_sr_open_store
+                or self.appear(self.I_UI_CANCEL)
+                or self.appear(self.I_UI_CANCEL_SAMLL)
+            )
+            if self._confirm_open_store_dialog(popup_visible):
                 continue
-            if self.appear_then_click(store_rule, interval=1.5):
+            # 确认弹窗已打开时不再重复点击右下角唤息按钮，避免无意义消耗点击预算。
+            if not popup_visible and self.appear_then_click(store_rule, interval=1.5):
                 continue
-        self.appear_then_click(self.I_UI_CANCEL)
+        if not self.appear_then_click(self.I_UI_CANCEL):
+            self.appear_then_click(self.I_UI_CANCEL_SAMLL)
         return False
 
     def enter_battle(self, fire_rule: RuleImage, boss_unlock: RuleImage = None, boss_lock: RuleImage = None,

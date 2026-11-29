@@ -1,6 +1,6 @@
 from tasks.Component.ReplaceShikigami.assets import ReplaceShikigamiAssets
 from tasks.GameUi.assets import GameUiAssets
-from tasks.GameUi.matcher import any_of
+from tasks.GameUi.matcher import all_of, any_of, not_
 from tasks.GameUi.page import Page, page_guild, random_click
 from tasks.GlobalGame.assets import GlobalGameAssets
 from tasks.KekkaiUtilize.assets import KekkaiUtilizeAssets
@@ -13,22 +13,44 @@ page_guild.connect(page_guild_realm, KekkaiUtilizeAssets.I_GUILD_REALM, key="pag
 page_guild_card = Page(KekkaiUtilizeAssets.I_CHECK_GUILD_CARD)
 page_guild_card.connect(page_guild_realm, GlobalGameAssets.I_UI_BACK_RED, key="page_guild_card->page_guild_realm")
 page_guild_realm.connect(page_guild_card, KekkaiUtilizeAssets.O_R_REALM, key="page_guild_realm->page_guild_card")
-# 结界育成界面
-page_guild_realm_growth = Page(ReplaceShikigamiAssets.I_RS_RECORDS_SHIKI)
+# 结界育成界面：好友结界内同样存在式神录按钮，必须显式排除好友结界标识，避免把好友育成页误判成己方育成页
+page_guild_realm_growth = Page(
+    all_of(
+        ReplaceShikigamiAssets.I_RS_RECORDS_SHIKI,
+        not_(KekkaiUtilizeAssets.O_R_FRIEND_REALM),
+        not_(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_1),
+        not_(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_2),
+        not_(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_3),
+    ),
+    priority=50,
+)
 page_guild_realm_growth.connect(page_guild_realm, GlobalGameAssets.I_UI_BACK_BLUE, key="page_guild_realm_growth->page_guild_realm")
 page_guild_realm.connect(page_guild_realm_growth, KekkaiUtilizeAssets.O_R_SHIKIGAMI, key="page_guild_realm->page_guild_realm_growth")
 # 结界育成寄养页面
-page_guild_realm_utilize = Page(KekkaiUtilizeAssets.I_U_ENTER_REALM)
+page_guild_realm_utilize = Page(KekkaiUtilizeAssets.I_U_ENTER_REALM, priority=65)
 page_guild_realm_utilize.connect(page_guild_realm_growth, random_click, key="page_guild_realm_utilize->page_guild_realm_growth")
 page_guild_realm_growth.connect(page_guild_realm_utilize, KekkaiUtilizeAssets.I_UTILIZE_ADD, key="page_guild_realm_growth->page_guild_realm_utilize")
-# 好友结界页面
-page_friend_realm = Page(KekkaiUtilizeAssets.O_R_FRIEND_REALM)
+# 好友结界页面（仅 3D 庭院态，不含底部式神录/好友寄养标识）
+page_friend_realm = Page(
+    all_of(
+        KekkaiUtilizeAssets.O_R_FRIEND_REALM,
+        not_(ReplaceShikigamiAssets.I_RS_RECORDS_SHIKI),
+        not_(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_1),
+        not_(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_2),
+        not_(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_3),
+    ),
+    priority=60,
+)
 page_friend_realm.connect(page_guild_realm, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_friend_realm->page_guild_realm")
-# 好友寄养页面
+# 好友寄养页面：兼容模板匹配与「好友结界标题 + 式神录」组合判定，且优先级高于己方育成页
 page_friend_utilize = Page(
-    recognizer=any_of(KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_1,
-                      KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_2,
-                      KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_3)
+    recognizer=any_of(
+        KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_1,
+        KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_2,
+        KekkaiUtilizeAssets.I_CHECK_FRIEND_REALM_3,
+        all_of(KekkaiUtilizeAssets.O_R_FRIEND_REALM, ReplaceShikigamiAssets.I_RS_RECORDS_SHIKI),
+    ),
+    priority=70,
 )
 page_friend_utilize.connect(page_friend_realm, GlobalGameAssets.I_UI_BACK_BLUE, key="page_friend_utilize->page_friend_realm")
 page_guild_realm_utilize.connect(page_friend_utilize, KekkaiUtilizeAssets.I_U_ENTER_REALM, key="page_guild_realm_utilize->page_friend_utilize")
