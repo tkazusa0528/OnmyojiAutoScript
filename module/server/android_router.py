@@ -67,7 +67,10 @@ def _config_name(config: str) -> str:
 
 def _is_alive(name: str) -> bool:
     process = _runner(name)
-    return process is not None and process.state != ScriptState.INACTIVE
+    if process is None:
+        return False
+    raw_process = getattr(process, '_process', None)
+    return raw_process is not None and raw_process.is_alive()
 
 
 def _runner_state_code(name: str) -> str:

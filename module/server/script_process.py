@@ -5,6 +5,7 @@
 import multiprocessing
 from asyncio import QueueEmpty, CancelledError, sleep
 from enum import Enum
+from queue import Empty as ProcessQueueEmpty
 
 from module.logger import logger
 from module.server.config_manager import ConfigManager
@@ -78,6 +79,38 @@ class ScriptProcess(ScriptWSManager):
         self._process.terminate()
         self._process = None
 
+    @property
+    def is_process_alive(self) -> bool:
+        return self._process is not None and self._process.is_alive()
+
+    async def _drain_state_queue(self) -> bool:
+        """排空子进程状态队列并广播；返回是否消费了至少一条消息。"""
+        drained = False
+        while True:
+            try:
+                data = self.state_queue.get_nowait()
+            except (ProcessQueueEmpty, QueueEmpty):
+                break
+            drained = True
+            if not data:
+                continue
+            if 'state' in data and data['state'] == ScriptState.WARNING:
+                self.state = ScriptState.WARNING
+            await self.broadcast_state(data)
+        return drained
+
+    async def _reconcile_process_exit(self) -> None:
+        """子进程已退出但父状态仍为 RUNNING 时主动收敛为 INACTIVE，避免状态分裂。"""
+        if self.state != ScriptState.RUNNING or self.is_process_alive:
+            return
+        # 先排空队列：子进程退出前若已上报 WARNING，应保留 WARNING 而不被覆盖。
+        await self._drain_state_queue()
+        if self.state == ScriptState.RUNNING and not self.is_process_alive:
+            logger.warning(f'Script {self.config_name} exited unexpectedly; converging state to INACTIVE')
+            self._process = None
+            self.state = ScriptState.INACTIVE
+            await self.broadcast_state({"state": self.state})
+
     async def coroutine_broadcast_state(self):
         try:
             while 1:
@@ -86,20 +119,11 @@ class ScriptProcess(ScriptWSManager):
                     continue
                 await sleep(0.1)
                 try:
-                    if self.state_queue.empty():
+                    drained = await self._drain_state_queue()
+                    await self._reconcile_process_exit()
+                    if not drained:
                         await sleep(1)
                         continue
-                    data = self.state_queue.get_nowait()
-                    if not data:
-                        await sleep(0.5)
-                        continue
-                    if 'state' in data and data['state'] == ScriptState.WARNING:
-                        self.state = ScriptState.WARNING
-                    await self.broadcast_state(data)
-                except QueueEmpty as e:
-                    logger.warning(f'QueueEmpty: {e}')
-                    await sleep(0.5)
-                    continue
                 except Exception as e:
                     logger.error(f'Error: {e}')
                     continue
