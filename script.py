@@ -634,8 +634,6 @@ class Script:
                 decision = self.runtime.prepare_task_execution(task)
             except Exception as e:
                 self._handle_task_exception(e, task)
-                if (self.last_task_runtime_outcome or {}).get('status') == 'manual_touch_waiting':
-                    break
                 # 本轮 prepare 失败,重新调度
                 del_cached_property(self, 'config')
                 continue
@@ -681,9 +679,6 @@ class Script:
                 # A missing/busy partner is a scheduling outcome, not a game recovery failure.
                 del_cached_property(self, 'config')
                 continue
-
-            if outcome.get('status') == 'manual_touch_waiting':
-                break
 
             # Check failures
             # failed = deep_get(self.failure_record, keys=task, default=0)
@@ -810,14 +805,6 @@ class Script:
         对致命异常 (ScriptError / RequestHumanTakeover / 未识别 Exception)
         在内部直接 exit(1)。
         """
-        if isinstance(e, ManualTouchInterruptedError):
-            # 未经验证可重入的任务在此正常结束调度，避免重放有副作用的业务步骤。
-            logger.warning(f'{command} 因手动干预暂停，请确认游戏画面后重新启动任务: {e.code}')
-            self.device.stuck_record_clear()
-            self.device.click_record_clear()
-            self._set_task_runtime_outcome(command, 'manual_touch_waiting')
-            return False
-
         if isinstance(e, NetworkRecoveryRequired):
             # Unwind the interrupted task so no stale page state survives recovery.
             self.device.stuck_record_clear()

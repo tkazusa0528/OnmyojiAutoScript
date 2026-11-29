@@ -68,11 +68,3 @@ class NetworkRecoveryRequired(Exception):
     def __init__(self, reconnect=False):
         self.reconnect = reconnect
         super().__init__("Network reconnect required" if reconnect else "Network restart required")
-
-
-class ManualTouchInterruptedError(Exception):
-    """人工操作使图像或触摸失效，须回到明确的重新识别边界。"""
-
-    def __init__(self, code: str):
-        self.code = code
-        super().__init__(f'Manual touch interrupted action: {code}')

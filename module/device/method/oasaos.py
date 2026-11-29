@@ -23,7 +23,7 @@ import time
 import numpy as np
 
 from module.base.decorator import cached_property, del_cached_property
-from module.exception import GameNotRunningError, ManualTouchInterruptedError, RequestHumanTakeover, ScriptError
+from module.exception import GameNotRunningError, RequestHumanTakeover, ScriptError
 from module.logger import logger
 
 OASAOS_DEFAULT_ADDR = '127.0.0.1:22301'
@@ -75,7 +75,6 @@ class OasaosSharedFrame:
         self.sock = None
         self.mapping = None
         self.capacity = 0
-        self.touch_stamp = None
         self.pid = os.getpid()
         self.lock = threading.RLock()
 
@@ -124,8 +123,6 @@ class OasaosSharedFrame:
             if not isinstance(response, dict):
                 raise OasaosFrameError('invalid response')
             if not response.get('ok'):
-                if response.get('code') in ('TOUCH_BUSY', 'STALE_EPOCH', 'TOUCH_INTERRUPTED'):
-                    raise ManualTouchInterruptedError(response['code'])
                 error = str(response.get('error', 'capture failed'))
                 if 'no frame available' in error:
                     raise OasaosNoFrame(error)
@@ -183,10 +180,8 @@ class OasaosSharedFrame:
                             or length > self.capacity):
                         raise OasaosFrameError('invalid frame geometry')
                     # 复制同时把桥的 BGR 换成 OAS 约定的 RGB，返回值不保留会被覆盖的视图。
-                    image = np.ndarray((height, width, 3), dtype=np.uint8,
-                                       buffer=self.mapping)[..., ::-1].copy()
-                    self.touch_stamp = response.get('touchStamp')
-                    return image
+                    return np.ndarray((height, width, 3), dtype=np.uint8,
+                                      buffer=self.mapping)[..., ::-1].copy()
                 except OasaosNoFrame:
                     raise
                 except (OSError, ValueError, OasaosFrameError):
@@ -239,13 +234,11 @@ class Oasaos:
         last_error = None
         max_attempts = len(OASAOS_BRIDGE_RETRY_DELAYS) + 1
         for attempt in range(max_attempts):
-            possibly_sent = False
             try:
                 sock = Oasaos._oasaos_sock
                 if sock is None:
                     sock = Oasaos._oasaos_sock = self._oasaos_connect()
                 line = json.dumps(payload, separators=(',', ':')).encode('utf-8') + b'\n'
-                possibly_sent = True
                 sock.sendall(line)
                 # 逐字节读响应行：screencap 元数据行后紧跟原始像素，大块读会吞帧
                 buf = b''
@@ -259,9 +252,6 @@ class Oasaos:
                 return json.loads(buf.decode('utf-8'))
             except (OSError, OasaosBridgeError, json.JSONDecodeError) as e:
                 last_error = e
-                if possibly_sent and payload.get('method') in ('click', 'swipe'):
-                    self._oasaos_close_sock()
-                    raise ManualTouchInterruptedError('TOUCH_OUTCOME_UNKNOWN') from e
                 logger.warning(f'Oasaos bridge error ({attempt + 1}/{max_attempts}): {e}, reconnecting')
                 self._oasaos_close_sock()
                 if attempt < len(OASAOS_BRIDGE_RETRY_DELAYS):
@@ -282,17 +272,8 @@ class Oasaos:
                 pass
 
     def _oasaos_call_ok(self, payload: dict) -> dict:
-        if payload.get('method') in ('click', 'swipe'):
-            payload = dict(payload, touchProtocol=2,
-                           expectedTouchStamp=getattr(self, '_oasaos_touch_stamp', None) or '')
         resp = self._oasaos_call(payload)
         if not resp.get('ok'):
-            code = resp.get('code')
-            if code in ('TOUCH_BUSY', 'STALE_EPOCH', 'TOUCH_INTERRUPTED'):
-                self._oasaos_touch_stamp = None
-                raise ManualTouchInterruptedError(code)
-            if code == 'TOUCH_PROTOCOL_REQUIRED':
-                raise ScriptError('请先更新并重新启动 OAS 脚本，再使用新版触摸协议')
             raise ScriptError(f'Oasaos bridge error: {resp.get("error", "unknown")}')
         return resp
 
@@ -310,13 +291,11 @@ class Oasaos:
     # ---------------------------------------------------------------- 截图 / 触控
 
     def screenshot_oasaos(self) -> np.ndarray:
-        self._oasaos_touch_stamp = None
         with self._oasaos_lock:
             client = self.oasaos_shared_frame
             if client is not None and time.monotonic() >= self._oasaos_frame_retry_at:
                 try:
                     image = client.capture()
-                    self._oasaos_touch_stamp = client.touch_stamp
                     self.oasaos_capture_transport = 'shared_memory'
                     return image
                 except OasaosNoFrame as e:
@@ -331,7 +310,6 @@ class Oasaos:
                     if retry_client is not None:
                         try:
                             image = retry_client.capture()
-                            self._oasaos_touch_stamp = retry_client.touch_stamp
                             self.oasaos_capture_transport = 'shared_memory'
                             logger.warning(f'Oasaos 重连取帧成功，忽略一次瞬时无帧: {e}')
                             return image
@@ -352,8 +330,6 @@ class Oasaos:
             self.oasaos_capture_transport = 'tcp'
             resp = self._oasaos_call({'method': 'screencap'})
             if not resp.get('ok'):
-                if resp.get('code') in ('TOUCH_BUSY', 'STALE_EPOCH', 'TOUCH_INTERRUPTED'):
-                    raise ManualTouchInterruptedError(resp['code'])
                 error = str(resp.get('error', 'unknown'))
                 if 'no frame available' in error:
                     # 虚拟屏上没有游戏窗口时桥不产帧。按「游戏未运行」上抛，
@@ -362,7 +338,6 @@ class Oasaos:
                 raise ScriptError(f'Oasaos bridge error: {error}')
             try:
                 raw = self._oasaos_read_exact(int(resp['length']))
-                self._oasaos_touch_stamp = resp.get('touchStamp')
             except (OSError, OasaosBridgeError):
                 self._oasaos_close_sock()
                 raise
