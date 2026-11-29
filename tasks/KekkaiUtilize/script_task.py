@@ -9,7 +9,7 @@ from datetime import timedelta, datetime
 from module.base.timer import Timer
 from module.atom.image_grid import ImageGrid
 from module.logger import logger
-from module.exception import TaskEnd, GamePageUnknownError, GameStuckError
+from module.exception import TaskEnd, GamePageUnknownError, GameStuckError, ManualTouchInterruptedError
 
 from tasks.GameUi.game_ui import GameUi
 from tasks.KekkaiUtilize.page import page_guild_realm, page_guild_realm_utilize, page_guild_realm_growth, \
@@ -695,74 +695,86 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         self.utilize_current_group_scan_completed = False
 
         logger.hr('怠惰模式快速选择结界卡', 2)
-        for swipe_count in range(max_swipes + 1):
-            if timeout.reached():
-                logger.warning('怠惰模式扫描超时，不能确认当前分组无可用卡')
-                return False
+        swipe_count = 0
+        while swipe_count <= max_swipes:
+            previous_miss_count = miss_count
+            try:
+                if timeout.reached():
+                    logger.warning('怠惰模式扫描超时，不能确认当前分组无可用卡')
+                    return False
 
-            self.screenshot()
-            raw_cards = self.lazy_scan_targets.find_everyone(
-                self.device.image,
-                frame_id=self.device.image_frame_id,
-            )
-            cards = self._deduplicate_card_matches(raw_cards)
-            eligible_cards = []
-            if cards:
-                for card in cards:
-                    target, _, _, _ = card
+                self.screenshot()
+                raw_cards = self.lazy_scan_targets.find_everyone(
+                    self.device.image,
+                    frame_id=self.device.image_frame_id,
+                )
+                cards = self._deduplicate_card_matches(raw_cards)
+                eligible_cards = []
+                if cards:
+                    for card in cards:
+                        target, _, _, _ = card
+                        card_class = target_to_card_class(target)
+                        if self._lazy_card_matches_rule(
+                            card_class,
+                            minimum_star=4,
+                            maximum_star=4,
+                        ):
+                            found_four_star = True
+                            self.utilize_found_eligible_card = True
+                            self.utilize_current_group_has_eligible_card = True
+                        if self._lazy_card_matches_rule(
+                            card_class,
+                            minimum_star=5,
+                        ):
+                            eligible_cards.append(card)
+
+                if eligible_cards:
+                    self.utilize_found_eligible_card = True
+                    self.utilize_current_group_has_eligible_card = True
+                    target, _, area, _ = eligible_cards[0]
                     card_class = target_to_card_class(target)
-                    if self._lazy_card_matches_rule(
-                        card_class,
-                        minimum_star=4,
-                        maximum_star=4,
-                    ):
-                        found_four_star = True
-                        self.utilize_found_eligible_card = True
-                        self.utilize_current_group_has_eligible_card = True
-                    if self._lazy_card_matches_rule(
-                        card_class,
-                        minimum_star=5,
-                    ):
-                        eligible_cards.append(card)
+                    card_type, star, _ = self.CARD_TIER_INFO[card_class]
+                    self.C_SELECT_CARD.roi_front = area
+                    self.click(self.C_SELECT_CARD)
+                    time.sleep(2)
+                    logger.info(
+                        f'怠惰模式已选择首个符合策略的{star}星{card_type}: '
+                        f'swipe={swipe_count}, area={area}'
+                    )
+                    return True
 
-            if eligible_cards:
-                self.utilize_found_eligible_card = True
-                self.utilize_current_group_has_eligible_card = True
-                target, _, area, _ = eligible_cards[0]
-                card_class = target_to_card_class(target)
-                card_type, star, _ = self.CARD_TIER_INFO[card_class]
-                self.C_SELECT_CARD.roi_front = area
-                self.click(self.C_SELECT_CARD)
-                time.sleep(2)
+                # 当前屏即使只有四星卡或另一策略资源卡，也说明仍位于
+                # 有效卡区域，需要继续向下寻找，不能计入连续空屏。
+                miss_count = 0 if cards else miss_count + 1
                 logger.info(
-                    f'怠惰模式已选择首个符合策略的{star}星{card_type}: '
-                    f'swipe={swipe_count}, area={area}'
+                    f'怠惰模式第{swipe_count}屏未发现当前策略五星以上结界卡'
                 )
-                return True
-
-            # 当前屏即使只有四星卡或另一策略资源卡，也说明仍位于
-            # 有效卡区域，需要继续向下寻找，不能计入连续空屏。
-            miss_count = 0 if cards else miss_count + 1
-            logger.info(
-                f'怠惰模式第{swipe_count}屏未发现当前策略五星以上结界卡'
-            )
-            if self.appear(self.I_U_EMPTY_CARD):
-                logger.info('怠惰模式已到达好友列表空卡区域')
-                self.utilize_current_group_scan_completed = True
-                break
-            if miss_count > consecutive_miss_limit:
-                logger.info(
-                    f'怠惰模式连续{miss_count}屏没有四星以上资源卡候选，'
-                    '结束当前分组扫描'
-                )
-                self.utilize_current_group_scan_completed = True
-                break
-            self.perform_swipe_action()
-        else:
-            self.utilize_current_group_scan_completed = True
-            logger.info(
-                f'怠惰模式已按最大滑动次数{max_swipes}完成当前分组扫描'
-            )
+                if self.appear(self.I_U_EMPTY_CARD):
+                    logger.info('怠惰模式已到达好友列表空卡区域')
+                    self.utilize_current_group_scan_completed = True
+                    break
+                if miss_count > consecutive_miss_limit:
+                    logger.info(
+                        f'怠惰模式连续{miss_count}屏没有四星以上资源卡候选，'
+                        '结束当前分组扫描'
+                    )
+                    self.utilize_current_group_scan_completed = True
+                    break
+                if swipe_count >= max_swipes:
+                    self.utilize_current_group_scan_completed = True
+                    logger.info(
+                        f'怠惰模式已按最大滑动次数{max_swipes}完成当前分组扫描'
+                    )
+                    break
+                self.perform_swipe_action()
+                swipe_count += 1
+            except ManualTouchInterruptedError as error:
+                miss_count = previous_miss_count
+                self.device.click_record_clear()
+                self.device.stuck_record_clear()
+                logger.info(f'手动干预后重新识别当前寄养列表: {error.code}')
+                time.sleep(0.2)
+                continue
 
         if not found_four_star:
             logger.info('当前优先分组没有符合策略的五星或四星结界卡')
@@ -786,45 +798,58 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         miss_count = 0
 
         logger.hr('怠惰模式回退选择四星结界卡', 2)
-        for swipe_count in range(max_swipes + 1):
-            if timeout.reached():
-                logger.warning('怠惰模式重新定位四星卡超时')
-                return False
+        swipe_count = 0
+        while swipe_count <= max_swipes:
+            previous_miss_count = miss_count
+            try:
+                if timeout.reached():
+                    logger.warning('怠惰模式重新定位四星卡超时')
+                    return False
 
-            self.screenshot()
-            raw_cards = self.lazy_scan_targets.find_everyone(
-                self.device.image,
-                frame_id=self.device.image_frame_id,
-            )
-            cards = self._deduplicate_card_matches(raw_cards)
-            if cards:
-                for target, _, area, _ in cards:
-                    card_class = target_to_card_class(target)
-                    if not self._lazy_card_matches_rule(
-                        card_class,
-                        minimum_star=4,
-                        maximum_star=4,
-                    ):
-                        continue
-                    card_type, star, _ = self.CARD_TIER_INFO[card_class]
-                    self.C_SELECT_CARD.roi_front = area
-                    self.click(self.C_SELECT_CARD)
-                    time.sleep(2)
-                    logger.info(
-                        f'怠惰模式已回退选择{star}星{card_type}: '
-                        f'swipe={swipe_count}, area={area}'
-                    )
-                    return True
-                miss_count = 0
-            else:
-                miss_count += 1
+                self.screenshot()
+                raw_cards = self.lazy_scan_targets.find_everyone(
+                    self.device.image,
+                    frame_id=self.device.image_frame_id,
+                )
+                cards = self._deduplicate_card_matches(raw_cards)
+                if cards:
+                    for target, _, area, _ in cards:
+                        card_class = target_to_card_class(target)
+                        if not self._lazy_card_matches_rule(
+                            card_class,
+                            minimum_star=4,
+                            maximum_star=4,
+                        ):
+                            continue
+                        card_type, star, _ = self.CARD_TIER_INFO[card_class]
+                        self.C_SELECT_CARD.roi_front = area
+                        self.click(self.C_SELECT_CARD)
+                        time.sleep(2)
+                        logger.info(
+                            f'怠惰模式已回退选择{star}星{card_type}: '
+                            f'swipe={swipe_count}, area={area}'
+                        )
+                        return True
+                    miss_count = 0
+                else:
+                    miss_count += 1
 
-            if (
-                self.appear(self.I_U_EMPTY_CARD)
-                or miss_count > consecutive_miss_limit
-            ):
-                return False
-            self.perform_swipe_action()
+                if (
+                    self.appear(self.I_U_EMPTY_CARD)
+                    or miss_count > consecutive_miss_limit
+                ):
+                    return False
+                if swipe_count >= max_swipes:
+                    break
+                self.perform_swipe_action()
+                swipe_count += 1
+            except ManualTouchInterruptedError as error:
+                miss_count = previous_miss_count
+                self.device.click_record_clear()
+                self.device.stuck_record_clear()
+                logger.info(f'手动干预后重新识别当前寄养列表: {error.code}')
+                time.sleep(0.2)
+                continue
 
         return False
 
@@ -918,53 +943,69 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         logger.info(
             f'开始重新定位最优结界卡: {best_card_type}@{best_card_value}'
         )
-        for swipe_count in range(max_swipes + 1):
-            if timeout.reached():
-                logger.warning('重新定位最优结界卡超时')
-                return False
-
-            self.screenshot()
-            raw_cards = self.order_targets.find_everyone(
-                self.device.image,
-                frame_id=self.device.image_frame_id,
-            )
-            cards = self._deduplicate_card_matches(raw_cards)
-            if not cards:
-                miss_count += 1
-                if (
-                    miss_count > consecutive_miss_limit
-                    or self.appear(self.I_U_EMPTY_CARD)
-                ):
+        swipe_count = 0
+        while swipe_count <= max_swipes:
+            previous_miss_count = miss_count
+            try:
+                if timeout.reached():
+                    logger.warning('重新定位最优结界卡超时')
                     return False
-                self.perform_swipe_action()
-                continue
 
-            miss_count = 0
-            for target, _, area, _ in cards:
-                tier_info = self.CARD_TIER_INFO.get(
-                    target_to_card_class(target)
+                self.screenshot()
+                raw_cards = self.order_targets.find_everyone(
+                    self.device.image,
+                    frame_id=self.device.image_frame_id,
                 )
-                if tier_info and tier_info[0] != best_card_type:
+                cards = self._deduplicate_card_matches(raw_cards)
+                if not cards:
+                    miss_count += 1
+                    if (
+                        miss_count > consecutive_miss_limit
+                        or self.appear(self.I_U_EMPTY_CARD)
+                    ):
+                        return False
+                    if swipe_count >= max_swipes:
+                        break
+                    self.perform_swipe_action()
+                    swipe_count += 1
                     continue
 
-                self.C_SELECT_CARD.roi_front = area
-                self.click(self.C_SELECT_CARD)
-                time.sleep(2)
-                card_type, card_value = self.check_card_num()
-                logger.info(
-                    '重新定位候选: '
-                    f'{card_type}@{card_value}, '
-                    f'target={best_card_type}@{best_card_value}'
-                )
-                if (
-                    card_type == best_card_type
-                    and card_value == best_card_value
-                ):
-                    return True
+                miss_count = 0
+                for target, _, area, _ in cards:
+                    tier_info = self.CARD_TIER_INFO.get(
+                        target_to_card_class(target)
+                    )
+                    if tier_info and tier_info[0] != best_card_type:
+                        continue
 
-            if self.appear(self.I_U_EMPTY_CARD):
-                return False
-            self.perform_swipe_action()
+                    self.C_SELECT_CARD.roi_front = area
+                    self.click(self.C_SELECT_CARD)
+                    time.sleep(2)
+                    card_type, card_value = self.check_card_num()
+                    logger.info(
+                        '重新定位候选: '
+                        f'{card_type}@{card_value}, '
+                        f'target={best_card_type}@{best_card_value}'
+                    )
+                    if (
+                        card_type == best_card_type
+                        and card_value == best_card_value
+                    ):
+                        return True
+
+                if self.appear(self.I_U_EMPTY_CARD):
+                    return False
+                if swipe_count >= max_swipes:
+                    break
+                self.perform_swipe_action()
+                swipe_count += 1
+            except ManualTouchInterruptedError as error:
+                miss_count = previous_miss_count
+                self.device.click_record_clear()
+                self.device.stuck_record_clear()
+                logger.info(f'手动干预后重新识别当前寄养列表: {error.code}')
+                time.sleep(0.2)
+                continue
 
         logger.warning(f'重新定位达到最大滑动次数{max_swipes}')
         return False
@@ -1011,128 +1052,143 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         confirmed_highest_stars: dict[str, int] = {}
 
         # ============== 主滑动循环 ==============#
-        for swipe_count in range(MAX_SWIPES + 1):
-            # 超时检测
-            if timer.reached():
-                logger.warning('⏰ 操作超时，终止流程')
-                return False
-
-            # ------ 步骤1: 截图识别结界卡 ------#
-            self.screenshot()
-            raw_cards = self.order_targets.find_everyone(
-                self.device.image,
-                frame_id=self.device.image_frame_id,
-            )
-            cards = self._deduplicate_card_matches(raw_cards)
-
-            # 处理无卡情况
-            if not cards:
-                miss_count += 1
-                logger.info(f'第{swipe_count}次滑动 | 未检测到结界卡' if swipe_count > 0 else '初始界面 | 未检测到结界卡')
-                # 游戏会优先排列有结界卡的好友，连续未命中或出现空卡时
-                # 即可视为当前分组已扫描完成。
-                if miss_count > CONSEC_MISS or self.appear(self.I_U_EMPTY_CARD):
-                    logger.warning(
-                        f'⚠️ 连续{miss_count}次未检测到目标结界卡，终止当前分组扫描'
-                    )
-                    self.utilize_current_group_scan_completed = True
+        swipe_count = 0
+        while swipe_count <= MAX_SWIPES:
+            previous_miss_count = miss_count
+            try:
+                if timer.reached():
+                    logger.warning('⏰ 操作超时，终止流程')
                     return False
-                # 执行滑动操作
-                self.perform_swipe_action()
-                continue
 
-            miss_count = 0  # 重置无卡计数器
+                # ------ 步骤1: 截图识别结界卡 ------#
+                self.screenshot()
+                raw_cards = self.order_targets.find_everyone(
+                    self.device.image,
+                    frame_id=self.device.image_frame_id,
+                )
+                cards = self._deduplicate_card_matches(raw_cards)
 
-            # ------ 步骤2: 处理识别到的结界卡 ------
-            cards_list = [target for target, _, _, _ in cards]
-            logger.info((f'第{swipe_count}次滑动' if swipe_count > 0 else '初始界面') + f' | 检测到结界卡：{cards_list}')
-
-            # 遍历所有结界卡（已按位置排序）
-            for target, _, area, _ in cards:
-                card_class = target_to_card_class(target)
-                tier_info = self.CARD_TIER_INFO.get(card_class)
-                if tier_info:
-                    self.utilize_found_eligible_card = True
-                    self.utilize_current_group_has_eligible_card = True
-
-                if card_class in maxed_card_classes:
-                    card_type, star, tier_max = tier_info
-                    logger.info(
-                        f'⏭️ {star}星{card_type}已确认最高奖励{tier_max}，'
-                        '本轮不再点击同档卡片'
-                    )
+                # 处理无卡情况
+                if not cards:
+                    miss_count += 1
+                    logger.info(f'第{swipe_count}次滑动 | 未检测到结界卡' if swipe_count > 0 else '初始界面 | 未检测到结界卡')
+                    # 游戏会优先排列有结界卡的好友，连续未命中或出现空卡时
+                    # 即可视为当前分组已扫描完成。
+                    if miss_count > CONSEC_MISS or self.appear(self.I_U_EMPTY_CARD):
+                        logger.warning(
+                            f'⚠️ 连续{miss_count}次未检测到目标结界卡，终止当前分组扫描'
+                        )
+                        self.utilize_current_group_scan_completed = True
+                        return False
+                    # 执行滑动操作
+                    if swipe_count >= MAX_SWIPES:
+                        break
+                    self.perform_swipe_action()
+                    swipe_count += 1
                     continue
 
-                if tier_info:
-                    card_type, star, _ = tier_info
-                    confirmed_star = confirmed_highest_stars.get(
-                        card_type,
-                        0,
-                    )
-                    if star < confirmed_star:
+                miss_count = 0  # 重置无卡计数器
+
+                # ------ 步骤2: 处理识别到的结界卡 ------
+                cards_list = [target for target, _, _, _ in cards]
+                logger.info((f'第{swipe_count}次滑动' if swipe_count > 0 else '初始界面') + f' | 检测到结界卡：{cards_list}')
+
+                # 遍历所有结界卡（已按位置排序）
+                for target, _, area, _ in cards:
+                    card_class = target_to_card_class(target)
+                    tier_info = self.CARD_TIER_INFO.get(card_class)
+                    if tier_info:
+                        self.utilize_found_eligible_card = True
+                        self.utilize_current_group_has_eligible_card = True
+
+                    if card_class in maxed_card_classes:
+                        card_type, star, tier_max = tier_info
                         logger.info(
-                            f'⏭️ 已确认{confirmed_star}星{card_type}奖励，'
-                            f'不再向下确认{star}星{card_type}'
+                            f'⏭️ {star}星{card_type}已确认最高奖励{tier_max}，'
+                            '本轮不再点击同档卡片'
                         )
                         continue
 
-                # 设置点击区域并获取结界卡详情
-                self.C_SELECT_CARD.roi_front = area
-                self.click(self.C_SELECT_CARD)
-                time.sleep(2)  # 等待结界卡详情加载
-
-                # 解析结界卡类型和数值
-                card_type, card_value = self.check_card_num()
-
-                # 跳过无效结界卡（类型未知或数值异常），
-                # 无论是否开启阈值都直接跳过，下轮重试再说。
-                if card_type == 'unknown' or card_value <= 0 or card_type not in RESOURCE_CONFIG:
-                    logger.info(f'⏭️ 跳过无效卡: {card_type}@{card_value}')
-                    continue
-
-                if tier_info:
-                    tier_type, star, tier_max = tier_info
-                    if tier_type == card_type:
-                        previous_star = confirmed_highest_stars.get(
+                    if tier_info:
+                        card_type, star, _ = tier_info
+                        confirmed_star = confirmed_highest_stars.get(
                             card_type,
                             0,
                         )
-                        if star > previous_star:
-                            confirmed_highest_stars[card_type] = star
+                        if star < confirmed_star:
                             logger.info(
-                                f'✅ 已确认{star}星{card_type}奖励，'
-                                f'后续跳过{star}星以下同类型卡片'
+                                f'⏭️ 已确认{confirmed_star}星{card_type}奖励，'
+                                f'不再向下确认{star}星{card_type}'
                             )
-                        if card_value >= tier_max:
-                            maxed_card_classes.add(card_class)
-                            logger.info(
-                                f'✅ {star}星{card_type}达到当前档位最高奖励: '
-                                f'{card_value}（标准{tier_max}）'
+                            continue
+
+                    # 设置点击区域并获取结界卡详情
+                    self.C_SELECT_CARD.roi_front = area
+                    self.click(self.C_SELECT_CARD)
+                    time.sleep(2)  # 等待结界卡详情加载
+
+                    # 解析结界卡类型和数值
+                    card_type, card_value = self.check_card_num()
+
+                    # 跳过无效结界卡（类型未知或数值异常），
+                    # 无论是否开启阈值都直接跳过，下轮重试再说。
+                    if card_type == 'unknown' or card_value <= 0 or card_type not in RESOURCE_CONFIG:
+                        logger.info(f'⏭️ 跳过无效卡: {card_type}@{card_value}')
+                        continue
+
+                    if tier_info:
+                        tier_type, star, tier_max = tier_info
+                        if tier_type == card_type:
+                            previous_star = confirmed_highest_stars.get(
+                                card_type,
+                                0,
                             )
+                            if star > previous_star:
+                                confirmed_highest_stars[card_type] = star
+                                logger.info(
+                                    f'✅ 已确认{star}星{card_type}奖励，'
+                                    f'后续跳过{star}星以下同类型卡片'
+                                )
+                            if card_value >= tier_max:
+                                maxed_card_classes.add(card_class)
+                                logger.info(
+                                    f'✅ {star}星{card_type}达到当前档位最高奖励: '
+                                    f'{card_value}（标准{tier_max}）'
+                                )
 
-                # ====== 模式分支处理 ======#
-                record_attr = RESOURCE_CONFIG[card_type]['record_attr']
-                current_record = getattr(self, record_attr, 0)
-                logger.info(f'🔍 识别卡片: {card_type} | 当前值: {card_value}, 最优值: {current_record}')
+                    # ====== 模式分支处理 ======#
+                    record_attr = RESOURCE_CONFIG[card_type]['record_attr']
+                    current_record = getattr(self, record_attr, 0)
+                    logger.info(f'🔍 识别卡片: {card_type} | 当前值: {card_value}, 最优值: {current_record}')
 
-                # 更新最佳记录
-                if card_value > current_record:
-                    logger.info(f'📈 更新记录: {card_type} | {current_record} → {card_value}')
-                    setattr(self, record_attr, card_value)
+                    # 更新最佳记录
+                    if card_value > current_record:
+                        logger.info(f'📈 更新记录: {card_type} | {current_record} → {card_value}')
+                        setattr(self, record_attr, card_value)
 
-                if self._is_strategy_maximum_reward(card_type, card_value):
-                    logger.info(
-                        f'✅ 当前策略最高收益已确认: '
-                        f'{card_type}@{card_value}，保留当前选项并停止浏览'
-                    )
-                    return True
+                    if self._is_strategy_maximum_reward(card_type, card_value):
+                        logger.info(
+                            f'✅ 当前策略最高收益已确认: '
+                            f'{card_type}@{card_value}，保留当前选项并停止浏览'
+                        )
+                        return True
 
-            if self.appear(self.I_U_EMPTY_CARD):
-                logger.info('Empty card already appeared, exit explore')
-                self.utilize_current_group_scan_completed = True
-                return False
-            # ------ 步骤3: 滑动到下一屏 ------#
-            self.perform_swipe_action()
+                if self.appear(self.I_U_EMPTY_CARD):
+                    logger.info('Empty card already appeared, exit explore')
+                    self.utilize_current_group_scan_completed = True
+                    return False
+                # ------ 步骤3: 滑动到下一屏 ------#
+                if swipe_count >= MAX_SWIPES:
+                    break
+                self.perform_swipe_action()
+                swipe_count += 1
+            except ManualTouchInterruptedError as error:
+                miss_count = previous_miss_count
+                self.device.click_record_clear()
+                self.device.stuck_record_clear()
+                logger.info(f'手动干预后重新识别当前寄养列表: {error.code}')
+                time.sleep(0.2)
+                continue
 
         # ============== 终止处理 ==============#
         self.utilize_current_group_scan_completed = True
