@@ -107,12 +107,25 @@ def local_marker() -> dict:
         return {}
 
 
+def local_version_info() -> dict:
+    """读取本地 gui/version.json 里的分支、提交号与构建时间，缺失时返回空字典。"""
+    try:
+        data = json.loads((GUI_DIR / 'version.json').read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def check_update() -> dict:
     """对比本地标记与远端包标识，返回可直接展示的信息。"""
     asset = _remote_info()
     installed = local_marker()
+    version_info = local_version_info()
     return {
-        'installed_updated_at': installed.get('asset_updated_at'),
+        'installed_updated_at': installed.get('asset_updated_at') or version_info.get('built_at'),
+        'installed_branch': version_info.get('branch'),
+        'installed_commit': version_info.get('commit'),
+        'installed_built_at': version_info.get('built_at'),
         'latest_updated_at': asset['updated_at'] if asset else None,
         'latest_etag': asset['etag'] if asset else None,
         'has_update': bool(asset and not _is_same_bundle(installed, asset)),
