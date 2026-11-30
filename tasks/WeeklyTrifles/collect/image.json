@@ -20,16 +20,6 @@
     "description": "微信分享"
   },
   {
-    "itemName": "wt_qr_code",
-    "imageName": "collect_wt_qr_code.png",
-    "roiFront": "473,161,336,96",
-    "roiBack": "404,112,483,168",
-    "method": "Template matching",
-    "threshold": 0.65,
-    "profile": "High",
-    "description": "二维码"
-  },
-  {
     "itemName": "wt_share",
     "imageName": "collect_wt_share.png",
     "roiFront": "836,611,28,26",

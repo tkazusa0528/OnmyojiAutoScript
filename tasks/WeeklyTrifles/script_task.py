@@ -41,7 +41,7 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
         raise TaskEnd('WeeklyTrifles')
 
     def click_share(self, wechat) -> bool:
-        """打开朋友圈后取消发送，返回游戏后检查分享奖励。"""
+        """以微信为锚点点击左侧朋友圈，取消且不保留草稿后检查奖励。"""
         open_timer = Timer(15).start()
         opened = False
         while not open_timer.reached():
