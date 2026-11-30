@@ -4,7 +4,7 @@
 import time
 from time import sleep
 
-from module.exception import TaskEnd
+from module.exception import RequestHumanTakeover, TaskEnd
 from module.logger import logger
 from module.base.timer import Timer
 
@@ -39,35 +39,47 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
         self.set_next_run(task='WeeklyTrifles', success=True, finish=True)
         raise TaskEnd('WeeklyTrifles')
 
-    def click_share(self, wechat) -> bool:
-        """
-        点击分享
-        :param wechat:
-        :return:
-        """
-        # 点击分享
-        # self.ui_click(wechat, self.I_WT_QR_CODE)
-        while 1:
+    def click_share(self) -> bool:
+        """打开朋友圈后取消发送，返回游戏后检查分享奖励。"""
+        open_timer = Timer(15).start()
+        opened = False
+        while not open_timer.reached():
             self.screenshot()
-            if self.appear(self.I_WT_QR_CODE):
-                break
-            if self.appear_then_click(wechat, interval=2.5):
+            # 只有本次点击朋友圈后，才允许识别并点击通用的“取消”。
+            if opened:
+                if self.appear_then_click(self.I_WT_MOMENTS_CANCEL, interval=1):
+                    logger.info('Cancel Moments share')
+                    break
+            elif self.appear_then_click(self.I_WT_MOMENTS, interval=2.5):
+                opened = True
+                open_timer.reset()
+                logger.info('Open Moments share')
+        else:
+            raise RequestHumanTakeover('朋友圈分享入口或取消发送按钮未出现，请检查分享界面')
+
+        close_timer = Timer(10).start()
+        while not close_timer.reached():
+            self.screenshot()
+            # 未确认取消窗口关闭前，不处理游戏奖励，也不重新打开朋友圈。
+            if self.appear(self.I_WT_MOMENTS_CANCEL):
+                self.appear_then_click(self.I_WT_MOMENTS_CANCEL, interval=1)
                 continue
-        logger.info('Click share')
-        get_timer = Timer(7)
-        get_timer.start()
-        while 1:
+            if self.ui_reward_appear_click():
+                logger.info('Get share reward')
+                return True
+            if self.appear(self.I_WT_MOMENTS):
+                break
+        else:
+            raise RequestHumanTakeover('取消朋友圈发送后未返回游戏，请检查当前界面')
+
+        get_timer = Timer(7).start()
+        while not get_timer.reached():
             self.screenshot()
             if self.ui_reward_appear_click():
-                logger.info('Get reward')
+                logger.info('Get share reward')
                 return True
-            if self.appear_then_click(
-                self.I_WT_QR_CODE, self.C_WT_WECHAT, interval=4.8
-            ):
-                continue
-            if get_timer.reached():
-                logger.warning('Share timeout. The reward may have been obtained')
-                return False
+        logger.warning('Share reward not detected. The reward may have been obtained')
+        return False
 
     def _save_touch_fish(self):
         """
@@ -142,30 +154,7 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
         """
         logger.hr('Share collect')
         self.goto_page(page_shikigami_share)
-        # 点击分享
-        appeared = self.ui_click_until_appear_or_timeout(
-            self.I_WT_COLLECT_WECHAT, self.I_WT_QR_CODE, 1.2, 5
-        )
-        if not appeared:
-            logger.info('Not appear qr code, maybe already shared, skip')
-            return
-        logger.info('Click share')
-        get_timer = Timer(3)
-        get_timer.start()
-        while 1:
-            self.screenshot()
-
-            if self.ui_reward_appear_click():
-                logger.info('Get reward')
-                break
-
-            if self.appear_then_click(
-                self.I_WT_QR_CODE, self.C_WT_WECHAT, interval=0.8
-            ):
-                continue
-            if get_timer.reached():
-                logger.warning('Share timeout. The reward may have been obtained')
-                break
+        self.click_share()
         self.goto_page(page_main)
 
     def _share_area_boss(self):
@@ -178,19 +167,21 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
 
         # 一路进去
         obtained = False
-        while 1:
+        enter_timer = Timer(30).start()
+        while not enter_timer.reached():
             self.screenshot()
-            if self.appear(self.I_WT_AB_WECHAT):
+            if self.appear(self.I_WT_MOMENTS):
                 break
             if self.appear(self.I_WT_NO_DAY):
                 obtained = True
                 break
-            if self.click(self.C_WT_AB_CLICK, interval=1):
-                continue
             if self.appear_then_click(self.I_WT_DAY_BATTLE, interval=2):
                 continue
             if self.appear_then_click(self.I_WT_SHARE_AB, interval=1):
                 continue
+            self.click(self.C_WT_AB_CLICK, interval=1)
+        else:
+            raise RequestHumanTakeover('地域鬼王分享页面进入超时，请检查当前界面')
         # 再次检查一次这周有没有领取
         time.sleep(1)
         self.screenshot()
@@ -199,7 +190,7 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
             obtained = True
         if not obtained:
             # 点击分享
-            self.click_share(self.I_WT_AB_WECHAT)
+            self.click_share()
         self.goto_page(page_main)
 
     def _share_secret(self):
@@ -211,10 +202,10 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
         self.goto_page(page_secret_zones)
         # 一路进去
         valid = False
-        while 1:
+        enter_timer = Timer(30).start()
+        while not enter_timer.reached():
             self.screenshot()
-            if self.appear(self.I_WT_SE_WECHAT):
-                self.wait_until_stable(self.I_WT_SE_WECHAT, skip_first_screenshot=True)
+            if self.appear(self.I_WT_MOMENTS):
                 break
             if self.appear_then_click(self.I_WT_ENTER_SE, interval=1):
                 continue
@@ -229,6 +220,8 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
                 logger.warning('This week has not been obtained')
                 self.goto_page(page_main)
                 return
+        else:
+            raise RequestHumanTakeover('秘闻分享页面进入超时，请检查当前界面')
         logger.info('Enter secret')
         # 判断是否已经领取
         self.screenshot()
@@ -238,7 +231,7 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
             logger.warning('This week has been obtained')
         # 点击分享
         if not obtained:
-            self.click_share(self.I_WT_SE_WECHAT)
+            self.click_share()
         # 返回
         self.goto_page(page_main)
 

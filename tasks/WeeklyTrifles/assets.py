@@ -67,6 +67,13 @@ class WeeklyTriflesAssets:
 
 
 	# Image Rule Assets
+	# 每周琐事分享到朋友圈入口
+	I_WT_MOMENTS = RuleImage(roi_front=(0,0,105,99), roi_back=(0,0,1280,720), threshold=0.85, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments.png")
+	# 点击朋友圈后取消发送
+	I_WT_MOMENTS_CANCEL = RuleImage(roi_front=(0,0,91,47), roi_back=(0,0,1280,720), threshold=0.9, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments_cancel.png")
+
+
+	# Image Rule Assets
 	# 秘闻进入 
 	I_WT_ENTER_SE = RuleImage(roi_front=(1145,598,100,100), roi_back=(1145,598,100,100), threshold=0.8, method="Template matching", profile="High", file="./tasks/WeeklyTrifles/secret/secret_wt_enter_se.png")
 	# 秘闻分享 
