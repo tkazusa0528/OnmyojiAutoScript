@@ -60,6 +60,11 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
         close_timer = Timer(10).start()
         while not close_timer.reached():
             self.screenshot()
+            # 微信会询问是否保留草稿；按用户要求选择“不保留”。
+            if self.appear(self.I_WT_MOMENTS_DISCARD):
+                if self.appear_then_click(self.I_WT_MOMENTS_DISCARD, interval=1):
+                    logger.info('Discard Moments draft')
+                continue
             # 未确认取消窗口关闭前，不处理游戏奖励，也不重新打开朋友圈。
             if self.appear(self.I_WT_MOMENTS_CANCEL):
                 self.appear_then_click(self.I_WT_MOMENTS_CANCEL, interval=1)

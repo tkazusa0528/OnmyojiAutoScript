@@ -67,10 +67,15 @@ class WeeklyTriflesAssets:
 
 
 	# Image Rule Assets
+	F_WT_MOMENTS_DISCARD = RuleFrame(name='wt_moments_discard', roi_badge=(375, 585, 211, 35), roi_range=[(280, 684, 140, 30)], roi_back=(0, 360, 1280, 360), threshold=0.9, method='Multi-scale template matching', profile='High', badgefile=['./tasks/WeeklyTrifles/moments/moments_wt_moments_discard.png'], range=[Click()])
+	I_WT_MOMENTS_DISCARD = F_WT_MOMENTS_DISCARD  # compatibility
+
+
+	# Image Rule Assets
 	# 每周琐事分享到朋友圈入口
-	I_WT_MOMENTS = RuleImage(roi_front=(0,0,105,99), roi_back=(0,0,1280,720), threshold=0.85, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments.png")
+	I_WT_MOMENTS = RuleImage(roi_front=(234,640,62,47), roi_back=(0,540,1280,180), threshold=0.85, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments.png")
 	# 点击朋友圈后取消发送
-	I_WT_MOMENTS_CANCEL = RuleImage(roi_front=(0,0,91,47), roi_back=(0,0,1280,720), threshold=0.9, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments_cancel.png")
+	I_WT_MOMENTS_CANCEL = RuleImage(roi_front=(164,226,72,40), roi_back=(0,0,1280,720), threshold=0.9, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments_cancel.png")
 
 
 	# Image Rule Assets

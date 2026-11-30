@@ -2,8 +2,8 @@
   {
     "itemName": "wt_moments",
     "imageName": "moments_wt_moments.png",
-    "roiFront": "0,0,105,99",
-    "roiBack": "0,0,1280,720",
+    "roiFront": "234,640,62,47",
+    "roiBack": "0,540,1280,180",
     "method": "Multi-scale template matching",
     "threshold": 0.85,
     "profile": "High",
@@ -12,7 +12,7 @@
   {
     "itemName": "wt_moments_cancel",
     "imageName": "moments_wt_moments_cancel.png",
-    "roiFront": "0,0,91,47",
+    "roiFront": "164,226,72,40",
     "roiBack": "0,0,1280,720",
     "method": "Multi-scale template matching",
     "threshold": 0.9,
