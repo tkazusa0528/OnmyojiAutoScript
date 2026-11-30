@@ -1,15 +1,5 @@
 [
   {
-    "itemName": "wt_moments",
-    "imageName": "moments_wt_moments.png",
-    "roiFront": "234,640,62,47",
-    "roiBack": "0,540,1280,180",
-    "method": "Multi-scale template matching",
-    "threshold": 0.85,
-    "profile": "High",
-    "description": "每周琐事分享到朋友圈入口"
-  },
-  {
     "itemName": "wt_moments_cancel",
     "imageName": "moments_wt_moments_cancel.png",
     "roiFront": "164,226,72,40",
