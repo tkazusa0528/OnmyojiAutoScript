@@ -1,3 +1,6 @@
+import inspect
+import sys
+
 import numpy as np
 from paddleocr import PaddleOCR
 
@@ -30,7 +33,7 @@ class TextSystem:
         if model_size not in ('medium', 'small'):
             raise ValueError(f'Unsupported OCR model size: {model_size}')
         model_prefix = f'PP-OCRv6_{model_size}'
-        self._ocr = PaddleOCR(
+        ocr_kwargs = dict(
             text_detection_model_name=f'{model_prefix}_det' if det_model_path is None else None,
             text_detection_model_dir=det_model_path,
             text_recognition_model_name=f'{model_prefix}_rec' if rec_model_path is None else None,
@@ -40,6 +43,14 @@ class TextSystem:
             use_doc_unwarping=False,
             use_textline_orientation=use_angle_cls,
         )
+        # 动态检测 cpu_threads 参数支持，在移动端限制 ONNX 线程数且兼容不同版本 PaddleOCR 签名。
+        if sys.platform == 'linux':
+            try:
+                if 'cpu_threads' in inspect.signature(PaddleOCR.__init__).parameters:
+                    ocr_kwargs['cpu_threads'] = 2
+            except (TypeError, ValueError):
+                pass
+        self._ocr = PaddleOCR(**ocr_kwargs)
 
         # text_recognizer can be monkey-patched for vertical text support.
         # If None, the built-in OCR pipeline is used by detect_and_ocr.

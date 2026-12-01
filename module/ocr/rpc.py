@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import atexit
+import ctypes
+import gc
 import json
 import multiprocessing
 import os
 import pickle
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -261,12 +264,26 @@ class OcrServerSettings:
         return cls(worker_count=int(data.get("worker_count", 0)))
 
 
+def _trim_process_memory() -> None:
+    """回收 Python 垃圾并在 Linux/PRoot 下提示 glibc 将空闲堆页归还内核。"""
+    gc.collect()
+    if sys.platform == "linux":
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            pass
+
+
 class OcrTaskScheduler:
     def __init__(self, worker_count: int = 0) -> None:
-        self.worker_count = max(
-            1,
-            worker_count or (multiprocessing.cpu_count() or 1),
-        )
+        if worker_count > 0:
+            resolved = worker_count
+        elif sys.platform == "linux":
+            # 移动端 PRoot 单脚本串行 OCR 仅需 1 个 worker，避免每线程重复加载 ~180MB 模型副本。
+            resolved = 1
+        else:
+            resolved = multiprocessing.cpu_count() or 1
+        self.worker_count = max(1, resolved)
         self._executor = ThreadPoolExecutor(
             max_workers=self.worker_count,
             thread_name_prefix="ocr_worker",
@@ -634,6 +651,13 @@ def shutdown_ocr_server(timeout: float = 2.0) -> bool:
 
 
 def run_ocr_server(host: str, port: int, settings: dict[str, Any] | None = None) -> None:
+    # 移动端/Linux 限制底层 BLAS/OMP/ONNX 线程数，防止单次 OCR 拉满全部核心与游戏抢核。
+    if sys.platform == "linux":
+        os.environ.setdefault("OMP_NUM_THREADS", "2")
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+        os.environ.setdefault("MKL_NUM_THREADS", "1")
+        os.environ.setdefault("ORT_INTRA_OP_NUM_THREADS", "2")
+        os.environ.setdefault("ORT_INTER_OP_NUM_THREADS", "1")
     _configure_bundled_paddlex_cache()
     # Import onnxruntime BEFORE zerorpc initializes gevent.
     # gevent's monkey-patching interferes with onnxruntime's C extension
@@ -645,6 +669,7 @@ def run_ocr_server(host: str, port: int, settings: dict[str, Any] | None = None)
         # 处理器，若在 zerorpc 已拉起 gevent hub 之后再做，hub 唤不醒——端口能连、
         # RPC 永不返回。zerorpc.Server() 构造即建 hub，所以必须排在它前面。
         runtime.warmup()
+        _trim_process_memory()
         server = zerorpc.Server(runtime)
         server.bind(f"tcp://{host}:{port}")
         server.run()

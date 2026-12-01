@@ -1,8 +1,11 @@
 # This Python file uses the following encoding: utf-8
 from __future__ import annotations
 
+import ctypes
+import gc
 import os
 import pickle
+import sys
 import threading
 import time
 import uuid
@@ -486,12 +489,23 @@ class ImageRuntime:
         return True
 
     def _cleanup_loop(self) -> None:
-        """按固定间隔后台清理过期截图帧和模板缓存。"""
+        """按固定间隔后台清理过期截图帧和模板缓存，并在空闲时归还堆内存页。"""
         while not self._stop_event.wait(self.settings.cleanup_interval_seconds):
             now = time.time()
             with self._lock:
+                before_frames = len(self._frames)
+                before_templates = len(self._templates)
                 self._cleanup_frames(now, reason="timer")
                 self._cleanup_templates(now, reason="timer")
+                cleaned = (len(self._frames) < before_frames) or (len(self._templates) < before_templates)
+                idle = len(self._frames) == 0
+            if cleaned or idle:
+                gc.collect()
+                if sys.platform == "linux":
+                    try:
+                        ctypes.CDLL("libc.so.6").malloc_trim(0)
+                    except Exception:
+                        pass
 
     @staticmethod
     def _normalize_config_name(config_name: str | None) -> str:
