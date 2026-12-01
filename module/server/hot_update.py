@@ -654,18 +654,17 @@ def history(repo: str = '', branch: str = '', count: int = 20) -> dict:
     if not stale and len(remote) >= count:
         return {'ok': True, 'error': '', 'local': local, 'remote': remote}
     try:
-        # 有新版未更新：先把 origin/<branch> 推进到 upstream 再读，只取最近 count 条。
-        # 只动远端跟踪 ref，不动 HEAD/工作区。
+        # 有新版未更新：用 + 强制推进浅跟踪引用 refs/remotes/origin/<branch>，避免 shallow 断层被 git 拒绝；
+        # 同时直接拉取当前配置/传入的 repo URL，防止设置页切源或本地镜像热更后 origin 仍指旧地址。
         _git(ROOT, 'fetch', '--depth' if stale else '--deepen', str(count), '--no-tags',
-             'origin', f'refs/heads/{branch}:{ref}', timeout=HISTORY_GIT_TIMEOUT)
+             repo, f'+refs/heads/{branch}:{ref}', timeout=HISTORY_GIT_TIMEOUT)
         remote = _read_log(count, f'origin/{branch}') or remote
         local = _read_log(count) or local
     except (OSError, subprocess.SubprocessError, ValueError) as caught:
         detail = (getattr(caught, 'stderr', None) or str(caught)).strip()[-300:]
-        # 已有数据时只记日志：面板还能正常列，不必把「拉取失败」糊在用户脸上
-        if remote:
-            logger.warning(f'[HotUpdate] 提交历史加深失败：{detail}')
-        else:
+        logger.warning(f'[HotUpdate] 提交历史拉取失败：{detail}')
+        # 若远端已确认有新版（stale）或列表为空，必须把失败原因返回前端，避免静默显示过期提交。
+        if stale or not remote:
             error = detail
     return {'ok': True, 'error': error, 'local': local, 'remote': remote}
 
