@@ -65,11 +65,22 @@ if annotator_static_dir.exists():
 
 
 class _NoCacheStaticFiles(StaticFiles):
-    """网页控制台每次刷新重新校验 ETag，防止更新 /gui/ 后浏览器或 WebView 命中旧 JS 缓存。"""
+    """入口与主脚本保持 ETag 校验（no-cache），体积大的引擎与资源允许浏览器缓存以加速二次打开。"""
+
+    _NO_CACHE_SUFFIXES = (
+        'index.html',
+        'flutter_bootstrap.js',
+        'version.json',
+        'main.dart.js',
+    )
 
     async def get_response(self, path: str, scope):
         response = await super().get_response(path, scope)
-        response.headers['Cache-Control'] = 'no-cache'
+        normalized = path.lstrip('/')
+        if not normalized or normalized.endswith(self._NO_CACHE_SUFFIXES):
+            response.headers['Cache-Control'] = 'no-cache'
+        else:
+            response.headers['Cache-Control'] = 'public, max-age=86400'
         return response
 
 

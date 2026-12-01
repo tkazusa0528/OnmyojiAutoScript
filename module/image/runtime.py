@@ -95,7 +95,13 @@ class ImageTaskScheduler:
         Args:
             worker_count: 显式指定 worker 数量；为 0 时按 CPU 核数自动推导，且最少为 1。
         """
-        self.worker_count = max(1, worker_count or (os.cpu_count() or 1))
+        # 限制 OpenCV 内部并行线程数为 1，避免与 Python ThreadPoolExecutor 多 worker 叠加抢核。
+        try:
+            cv2.setNumThreads(1)
+        except Exception:
+            pass
+        # 默认 worker_count=0 时按核心数取上限 4，兼顾吞吐并降低移动端发热与线程切换。
+        self.worker_count = max(1, worker_count or min(os.cpu_count() or 1, 4))
         self._executor = ThreadPoolExecutor(
             max_workers=self.worker_count,
             thread_name_prefix="image_worker",
