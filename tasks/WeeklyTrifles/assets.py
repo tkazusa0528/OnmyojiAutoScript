@@ -50,23 +50,20 @@ class WeeklyTriflesAssets:
 	O_BA_TIMES = RuleOcr(roi=(741,564,174,44), area=(641,566,278,41), mode="Full", method="Default", keyword="", name="ba_times")
 
 
+	# Click Rule Assets
+	# 微信分享的点击
+	C_WT_WECHAT = RuleClick(roi_front=(470,111,337,44), roi_back=(470,111,337,44), name="wt_wechat")
+
+
 	# Image Rule Assets
 	# 点击分享 
 	I_WT_COLLECT = RuleImage(roi_front=(1170,606,78,83), roi_back=(1170,606,78,83), threshold=0.8, method="Template matching", profile="High", file="./tasks/WeeklyTrifles/collect/collect_wt_collect.png")
 	# 微信分享 
 	I_WT_COLLECT_WECHAT = RuleImage(roi_front=(326,649,48,37), roi_back=(106,609,811,105), threshold=0.8, method="Template matching", profile="High", file="./tasks/WeeklyTrifles/collect/collect_wt_collect_wechat.png")
+	# 二维码 
+	I_WT_QR_CODE = RuleImage(roi_front=(473,161,336,96), roi_back=(404,112,483,168), threshold=0.65, method="Template matching", profile="High", file="./tasks/WeeklyTrifles/collect/collect_wt_qr_code.png")
 	# 式神图鉴头像旁边的分享按钮 
 	I_WT_SHARE = RuleImage(roi_front=(836,611,28,26), roi_back=(651,550,401,101), threshold=0.8, method="Template matching", profile="High", file="./tasks/WeeklyTrifles/collect/collect_wt_share.png")
-
-
-	# Image Rule Assets
-	F_WT_MOMENTS_DISCARD = RuleFrame(name='wt_moments_discard', roi_badge=(375, 585, 211, 35), roi_range=[(280, 684, 140, 30)], roi_back=(0, 360, 1280, 360), threshold=0.9, method='Multi-scale template matching', profile='High', badgefile=['./tasks/WeeklyTrifles/moments/moments_wt_moments_discard.png'], range=[Click()])
-	I_WT_MOMENTS_DISCARD = F_WT_MOMENTS_DISCARD  # compatibility
-
-
-	# Image Rule Assets
-	# 点击朋友圈后取消发送
-	I_WT_MOMENTS_CANCEL = RuleImage(roi_front=(164,226,72,40), roi_back=(0,0,1280,720), threshold=0.9, method="Multi-scale template matching", profile="High", file="./tasks/WeeklyTrifles/moments/moments_wt_moments_cancel.png")
 
 
 	# Image Rule Assets

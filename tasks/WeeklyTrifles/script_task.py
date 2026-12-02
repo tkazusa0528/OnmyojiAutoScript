@@ -7,8 +7,6 @@ from time import sleep
 from module.exception import RequestHumanTakeover, TaskEnd
 from module.logger import logger
 from module.base.timer import Timer
-from module.atom.click import RuleClick
-from module.atom.ocr import RuleOcr
 
 from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import (
@@ -24,6 +22,27 @@ from tasks.WeeklyTrifles.page import page_shikigami_share, page_touch_fish
 
 
 class ScriptTask(GameUi, WeeklyTriflesAssets):
+
+    WECHAT_PACKAGE = 'com.tencent.mm'
+
+    def _is_oasaos(self) -> bool:
+        return getattr(self.config.script.device, 'control_method', '') == 'oasaos'
+
+    def _wechat_foreground(self) -> bool:
+        """虚拟屏前台是否微信；按包名判定，不依赖图像匹配。"""
+        component = self.device.app_current_component_oasaos()
+        return component.startswith(self.WECHAT_PACKAGE)
+
+    def _fake_share_close(self) -> None:
+        """假分享：微信分享页停留 5s 后按返回关闭，回到游戏领奖。
+
+        返回键必须显式指定虚拟屏 displayId，否则 keyevent 默认 -1 跟随物理屏
+        焦点，会落到 App 自身而不是虚拟屏里的微信窗口。
+        """
+        display_id = self.device.oasaos_display_id
+        logger.info(f'Fake share: wait 5s then press back on display {display_id}')
+        sleep(5)
+        self.device.oasaos_shell(f'input -d {display_id} keyevent KEYCODE_BACK')
 
     def run(self):
         con = self.config.weekly_trifles.trifles
@@ -41,88 +60,76 @@ class ScriptTask(GameUi, WeeklyTriflesAssets):
         self.set_next_run(task='WeeklyTrifles', success=True, finish=True)
         raise TaskEnd('WeeklyTrifles')
 
-    def _ocr_click_moments_text(self, keyword: str, name: str) -> bool:
-        """全屏 OCR 兜底识别微信「取消 / 不保留」文字并点击真实坐标，免疫虚拟屏错位与深色模式。"""
-        ocr_rule = RuleOcr(
-            roi=(0, 0, 1280, 720),
-            area=(0, 0, 1280, 720),
-            mode='Full',
-            method='Default',
-            keyword=keyword,
-            name=name,
-        )
-        area = ocr_rule.ocr(self.device.image, keyword=keyword)
-        if not area or area == (0, 0, 0, 0):
-            return False
-        self.click(RuleClick(roi_front=area, roi_back=area, name=name, profile='High'))
-        return True
-
     def click_share(self, wechat) -> bool:
-        """以微信为锚点点击左侧朋友圈，取消且不保留草稿后检查奖励。"""
-        open_timer = Timer(15).start()
-        ocr_retry_timer = Timer(1.2)
-        opened = False
-        while not open_timer.reached():
-            self.screenshot()
-            # 只有本次点击朋友圈后，才允许识别并点击通用的“取消”。
-            if opened:
-                if self.appear_then_click(self.I_WT_MOMENTS_CANCEL, interval=1):
-                    logger.info('Cancel Moments share')
-                    break
-                if ocr_retry_timer.reached() and self._ocr_click_moments_text('取消', 'wt_moments_cancel_ocr'):
-                    ocr_retry_timer.reset()
-                    logger.info('Cancel Moments share (OCR fallback)')
-                    break
-            elif self.appear(wechat):
-                # 三处分享栏布局相同：朋友圈位于微信左侧，相邻按钮间距为 85px。
-                x, y, width, height = wechat.roi_front
-                area = (x - 85, y, width, height)
-                self.click(RuleClick(roi_front=area, roi_back=area,
-                                     name='wt_moments', profile='High'))
-                opened = True
-                open_timer.reset()
-                ocr_retry_timer.start()
-                logger.info('Open Moments share')
-        else:
-            raise RequestHumanTakeover('朋友圈分享入口或取消发送按钮未出现，请检查分享界面')
+        """
+        点击分享
+        :param wechat:
+        :return:
+        """
+        if self._is_oasaos():
+            return self._click_share_oasaos(wechat)
+        return self._click_share_image(wechat)
 
-        close_timer = Timer(10).start()
-        discard_ocr_timer = Timer(1.0).start()
-        while not close_timer.reached():
+    def _click_share_oasaos(self, wechat) -> bool:
+        """手机端假分享：点入口 -> 检测微信拉起 -> 停留 5s -> 返回关闭 -> 领奖。
+
+        游戏内是两级：点底部入口图标弹出分享面板，面板顶部还有一个微信按钮；
+        面板识别仍用游戏横屏画面的二维码模板，只有"微信是否拉起"改用前台
+        component 判定，不依赖微信页面截图。
+        """
+        wait_wechat = Timer(8).start()
+        while 1:
             self.screenshot()
-            # 微信会询问是否保留草稿；按用户要求选择“不保留”。
-            if self.appear(self.I_WT_MOMENTS_DISCARD):
-                if self.appear_then_click(self.I_WT_MOMENTS_DISCARD, interval=1):
-                    logger.info('Discard Moments draft')
-                continue
-            # 未确认取消窗口关闭前，不处理游戏奖励，也不重新打开朋友圈。
-            if self.appear(self.I_WT_MOMENTS_CANCEL):
-                self.appear_then_click(self.I_WT_MOMENTS_CANCEL, interval=1)
-                continue
             if self.ui_reward_appear_click():
-                logger.info('Get share reward')
+                logger.info('Get reward')
                 return True
-            if self.appear(wechat):
+            if self._wechat_foreground():
                 break
-            if discard_ocr_timer.reached():
-                discard_ocr_timer.reset()
-                if self._ocr_click_moments_text('不保留', 'wt_moments_discard_ocr'):
-                    logger.info('Discard Moments draft (OCR fallback)')
-                    continue
-                if self._ocr_click_moments_text('取消', 'wt_moments_cancel_ocr'):
-                    logger.info('Cancel Moments share retry (OCR fallback)')
-                    continue
-        else:
-            raise RequestHumanTakeover('取消朋友圈发送后未返回游戏，请检查当前界面')
+            if self.appear(self.I_WT_QR_CODE):
+                self.appear_then_click(
+                    self.I_WT_QR_CODE, self.C_WT_WECHAT, interval=2.5)
+            else:
+                self.appear_then_click(wechat, interval=2.5)
+            if wait_wechat.reached():
+                logger.warning('Wechat share panel not detected, skip')
+                return False
+            sleep(0.5)
+
+        self._fake_share_close()
 
         get_timer = Timer(7).start()
-        while not get_timer.reached():
+        while 1:
             self.screenshot()
             if self.ui_reward_appear_click():
-                logger.info('Get share reward')
+                logger.info('Get reward')
                 return True
-        logger.warning('Share reward not detected. The reward may have been obtained')
-        return False
+            if get_timer.reached():
+                logger.warning('Share timeout. The reward may have been obtained')
+                return False
+            sleep(0.5)
+
+    def _click_share_image(self, wechat) -> bool:
+        """模拟器旧流程：等分享二维码模板出现，再点微信按钮。"""
+        while 1:
+            self.screenshot()
+            if self.appear(self.I_WT_QR_CODE):
+                break
+            if self.appear_then_click(wechat, interval=2.5):
+                continue
+        logger.info('Click share')
+        get_timer = Timer(7).start()
+        while 1:
+            self.screenshot()
+            if self.ui_reward_appear_click():
+                logger.info('Get reward')
+                return True
+            if self.appear_then_click(
+                self.I_WT_QR_CODE, self.C_WT_WECHAT, interval=4.8
+            ):
+                continue
+            if get_timer.reached():
+                logger.warning('Share timeout. The reward may have been obtained')
+                return False
 
     def _save_touch_fish(self):
         """
