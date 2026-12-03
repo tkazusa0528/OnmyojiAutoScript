@@ -270,6 +270,8 @@ page_mall.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_mall->
 page_mall_recommend = Page(GameUiAssets.I_CHECK_MALL_RECOMMEND, category="global")
 page_mall_recommend.add_enter_success_hooks(GameUiAssets.I_AD_CLOSE_RED, GlobalGameAssets.I_UI_BACK_RED,
                                             GlobalGameAssets.I_UI_CANCEL_SAMLL)
+page_mall_recommend.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
+                                                               action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_mall_recommend.connect(page_mall, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_mall_recommend->page_mall")
 page_main.connect(page_mall_recommend, GameUiAssets.I_MAIN_GOTO_MALL, key="page_main->page_mall_recommend")
 

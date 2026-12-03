@@ -232,7 +232,7 @@ class GameUiAssets:
 	# 斗技主界面左上角文字图像 
 	I_CHECK_DUEL = RuleImage(profile="High", roi_front=(149,16,64,38), roi_back=(133,0,110,74), threshold=0.8, method="Template matching", file="./tasks/GameUi/page/page_check_duel.png")
 	# 现世逢魔页面标志 
-	I_CHECK_DEMON_ENCOUNTER = RuleImage(profile="High", roi_front=(26,658,42,43), roi_back=(2,619,100,100), threshold=0.8, method="Template matching", file="./tasks/GameUi/page/page_check_demon_encounter.png")
+	I_CHECK_DEMON_ENCOUNTER = RuleImage(profile="High", roi_front=(26,658,42,43), roi_back=(2,619,100,100), threshold=0.65, method="Template matching", file="./tasks/GameUi/page/page_check_demon_encounter.png")
 	# 检查狩猎战界面 
 	I_CHECK_HUNT = RuleImage(profile="High", roi_front=(575,30,46,25), roi_back=(553,1,81,68), threshold=0.7, method="Template matching", file="./tasks/GameUi/page/page_check_hunt.png")
 	# 检查狩猎战麒麟界面 
