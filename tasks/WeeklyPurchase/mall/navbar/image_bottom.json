@@ -54,7 +54,7 @@
     "imageName": "navbar_mall_bondlings_sure.png",
     "profile": "High",
     "roiFront": "1194,421,69,74",
-    "roiBack": "1194,421,69,74",
+    "roiBack": "1140,390,135,135",
     "method": "Template matching",
     "threshold": 0.8,
     "description": "契灵商店"
