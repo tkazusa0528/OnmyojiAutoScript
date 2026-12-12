@@ -1,0 +1,29 @@
+[
+  {
+    "itemName": "u_confirm_small",
+    "imageName": "utilize_u_confirm_small.png",
+    "roiFront": "672,513,131,60",
+    "roiBack": "672,513,131,60",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "小一个尺寸的 确认按钮"
+  },
+  {
+    "itemName": "u_confirm_alternate",
+    "imageName": "rs_u_confirm_alternate.png",
+    "roiFront": "687,414,134,47",
+    "roiBack": "650,380,210,100",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "候补式神确认"
+  },
+  {
+    "itemName": "u_circle_alternate",
+    "imageName": "rs_u_circle_alternate.png",
+    "roiFront": "535,339,41,43",
+    "roiBack": "510,315,90,90",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "候补式神圆圈"
+  }
+]
