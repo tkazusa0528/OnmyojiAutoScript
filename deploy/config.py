@@ -13,7 +13,7 @@ class ExecutionError(Exception):
 
 class ConfigModel:
     # Git
-    Repository: str = "https://github.com/tkazusa0528/OnmyojiAutoScript-KOG.git"
+    Repository: str = "https://github.com/tkazusa0528/OnmyojiAutoScript.git"
     Branch: str = "main"
     GitExecutable: str = "./toolkit/Git/mingw64/bin/git.exe"
     GitProxy: Optional[str] = None

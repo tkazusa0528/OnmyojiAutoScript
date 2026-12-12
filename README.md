@@ -1,4 +1,4 @@
-# OnmyojiAutoScript-KOG
+# OnmyojiAutoScript
 
 由 [tkazusa0528](https://github.com/tkazusa0528) 维护的 Windows 桌面版，基于 [runhey 原项目](https://github.com/runhey/OnmyojiAutoScript) 和 [kongdr418 的 mine 分支](https://github.com/kongdr418/OnmyojiAutoScript/tree/a146dfabf7e2b6641bbcbcc2f847dd431201545a)，沿用 [GPL-3.0](LICENSE)。
 
